@@ -51,6 +51,9 @@ export async function initDatabase() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  // Migrate existing movies that have no genre → classify as "其他"
+  await db.query(`UPDATE movies SET genre = '其他' WHERE genre = ''`);
+
   await db.query(`
     CREATE TABLE IF NOT EXISTS ratings (
       id         INT AUTO_INCREMENT PRIMARY KEY,

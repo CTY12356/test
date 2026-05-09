@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { AuthUser, Movie, MovieInput } from "./types";
 import * as api from "./api";
 import { ImageUpload } from "./ImageUpload";
+import { GENRES } from "./genres";
+import { parseGenres } from "./MovieGrid";
 
 type Props = {
   authUser: AuthUser;
@@ -23,6 +25,39 @@ function movieToForm(m: Movie): MovieInput {
   };
 }
 
+/** Checkbox group for selecting multiple genres */
+function GenreCheckboxGroup({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const selected = parseGenres(value);
+
+  function toggle(genre: string) {
+    const next = selected.includes(genre)
+      ? selected.filter((g) => g !== genre)
+      : [...selected, genre];
+    onChange(next.join(","));
+  }
+
+  return (
+    <div className="genre-checkbox-group">
+      {GENRES.map((g) => (
+        <label key={g} className="genre-checkbox-item">
+          <input
+            type="checkbox"
+            checked={selected.includes(g)}
+            onChange={() => toggle(g)}
+          />
+          {g}
+        </label>
+      ))}
+    </div>
+  );
+}
+
 export function AdminMovies({ authUser, movies, onMoviesChange, error, setError }: Props) {
   const [form, setForm] = useState<MovieInput>(emptyForm);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -31,9 +66,14 @@ export function AdminMovies({ authUser, movies, onMoviesChange, error, setError 
     e.preventDefault();
     setError(null);
     if (!form.title.trim()) { setError("请填写标题"); return; }
+    // If no genre selected, default to "其他"
+    const payload: MovieInput = {
+      ...form,
+      genre: form.genre.trim() || "其他",
+    };
     try {
-      if (editingId !== null) await api.updateMovie(authUser.token, editingId, form);
-      else await api.createMovie(authUser.token, form);
+      if (editingId !== null) await api.updateMovie(authUser.token, editingId, payload);
+      else await api.createMovie(authUser.token, payload);
       setForm(emptyForm()); setEditingId(null);
       onMoviesChange();
     } catch (err) { setError(err instanceof Error ? err.message : "保存失败"); }
@@ -54,6 +94,8 @@ export function AdminMovies({ authUser, movies, onMoviesChange, error, setError 
       onMoviesChange();
     } catch (err) { setError(err instanceof Error ? err.message : "删除失败"); }
   }
+
+  const selectedGenres = parseGenres(form.genre);
 
   return (
     <div>
@@ -82,18 +124,30 @@ export function AdminMovies({ authUser, movies, onMoviesChange, error, setError 
                 onChange={(e) => setForm({ ...form, year: e.target.value })}
                 placeholder="2000" />
             </label>
-            <label>
-              类型
-              <input value={form.genre}
-                onChange={(e) => setForm({ ...form, genre: e.target.value })}
-                placeholder="剧情 / 科幻" />
-            </label>
             <label className="full">
               备注
               <textarea rows={2} value={form.notes}
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
                 placeholder="可选" />
             </label>
+          </div>
+
+          {/* ── Genre checkboxes ── */}
+          <div className="genre-field">
+            <div className="genre-field-header">
+              <span className="genre-field-label">类型</span>
+              {selectedGenres.length > 0 ? (
+                <span className="genre-field-selected">
+                  已选：{selectedGenres.join("、")}
+                </span>
+              ) : (
+                <span className="genre-field-hint">未选择时自动归为「其他」</span>
+              )}
+            </div>
+            <GenreCheckboxGroup
+              value={form.genre}
+              onChange={(v) => setForm({ ...form, genre: v })}
+            />
           </div>
 
           <div className="cover-upload-section">
@@ -141,35 +195,48 @@ export function AdminMovies({ authUser, movies, onMoviesChange, error, setError 
                 </tr>
               </thead>
               <tbody>
-                {movies.map((m) => (
-                  <tr key={m.id} className={editingId === m.id ? "editing-row" : ""}>
-                    <td>
-                      {m.cover ? (
-                        <img src={m.cover} alt={m.title} className="table-cover-thumb" />
-                      ) : (
-                        <div className="table-cover-placeholder">
-                          {m.title[0]}
-                        </div>
-                      )}
-                    </td>
-                    <td className="title">{m.title}</td>
-                    <td>{m.director || <span className="muted">—</span>}</td>
-                    <td>{m.year ?? <span className="muted">—</span>}</td>
-                    <td>{m.genre ? <span className="genre-tag">{m.genre}</span> : <span className="muted">—</span>}</td>
-                    <td>
-                      {m.rating !== null ? (
-                        <span style={{ color: "var(--warning)", fontWeight: 600 }}>
-                          ★ {m.rating} <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: "0.8rem" }}>({m.rating_count}人)</span>
-                        </span>
-                      ) : <span className="muted">暂无</span>}
-                    </td>
-                    <td><span className="muted">{m.comment_count} 条</span></td>
-                    <td className="row-actions">
-                      <button type="button" className="link" onClick={() => startEdit(m)}>编辑</button>
-                      <button type="button" className="link danger" onClick={() => void onDelete(m.id)}>删除</button>
-                    </td>
-                  </tr>
-                ))}
+                {movies.map((m) => {
+                  const genres = parseGenres(m.genre);
+                  return (
+                    <tr key={m.id} className={editingId === m.id ? "editing-row" : ""}>
+                      <td>
+                        {m.cover ? (
+                          <img src={m.cover} alt={m.title} className="table-cover-thumb" />
+                        ) : (
+                          <div className="table-cover-placeholder">
+                            {m.title[0]}
+                          </div>
+                        )}
+                      </td>
+                      <td className="title">{m.title}</td>
+                      <td>{m.director || <span className="muted">—</span>}</td>
+                      <td>{m.year ?? <span className="muted">—</span>}</td>
+                      <td>
+                        {genres.length > 0 ? (
+                          <div className="genre-tags">
+                            {genres.map((g) => (
+                              <span key={g} className="genre-tag">{g}</span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                      <td>
+                        {m.rating !== null ? (
+                          <span style={{ color: "var(--warning)", fontWeight: 600 }}>
+                            ★ {m.rating} <span style={{ color: "var(--muted)", fontWeight: 400, fontSize: "0.8rem" }}>({m.rating_count}人)</span>
+                          </span>
+                        ) : <span className="muted">暂无</span>}
+                      </td>
+                      <td><span className="muted">{m.comment_count} 条</span></td>
+                      <td className="row-actions">
+                        <button type="button" className="link" onClick={() => startEdit(m)}>编辑</button>
+                        <button type="button" className="link danger" onClick={() => void onDelete(m.id)}>删除</button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
